@@ -1,11 +1,13 @@
 from drive_audit.google_client import (
     DEFAULT_LIST_CHILDREN_CACHE_DIR,
     create_folder,
+    list_comments,
     list_files,
     list_folder_children,
     move_file,
     reset_list_folder_children_cache,
     set_list_folder_children_cache_dir,
+    trash_file,
 )
 
 
@@ -199,6 +201,60 @@ def test_move_file_clears_cached_children():
     )
 
     assert len(service.files_api.list_api.calls) == 4
+
+
+class _FakeComments:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def list(self, **kwargs):
+        self.calls.append(kwargs)
+        return _FakeRequest(self.responses.pop(0))
+
+
+class _FakeFilesUpdate:
+    def __init__(self):
+        self.update_calls = []
+
+    def update(self, **kwargs):
+        self.update_calls.append(kwargs)
+        return _FakeRequest({"id": kwargs.get("fileId"), "trashed": True})
+
+
+class _FakeServiceComments:
+    def __init__(self, responses):
+        self.comments_api = _FakeComments(responses)
+
+    def comments(self):
+        return self.comments_api
+
+
+class _FakeServiceTrash:
+    def __init__(self):
+        self.files_api = _FakeFilesUpdate()
+
+    def files(self):
+        return self.files_api
+
+
+def test_list_comments_delegates_to_facade():
+    service = _FakeServiceComments([{"comments": [{"id": "c1", "content": "delete"}]}])
+
+    result = list_comments(service, "file-1")
+
+    assert service.comments_api.calls[0]["fileId"] == "file-1"
+    assert result[0]["comment_id"] == "c1"
+    assert result[0]["content"] == "delete"
+
+
+def test_trash_file_delegates_to_facade():
+    service = _FakeServiceTrash()
+
+    result = trash_file(service, "file-2")
+
+    assert service.files_api.update_calls[0]["body"] == {"trashed": True}
+    assert result == {"id": "file-2", "trashed": True}
 
 
 def test_list_folder_children_persists_to_disk(tmp_path):

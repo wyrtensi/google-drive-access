@@ -289,6 +289,88 @@ class DriveFiles:
 
         return updated
 
+    def list_comments(self, file_id: str) -> List[Dict[str, Any]]:
+        """
+        List all comments (and their replies) on a file.
+
+        Returns a flat list of dicts shaped as
+        ``{comment_id, content, author_display_name, created_time}`` where each
+        reply is emitted as its own entry (carrying the parent comment id).
+        Deleted comments are excluded.
+        """
+        page_token = None
+        fields = (
+            "nextPageToken, comments(id, content, author/displayName, createdTime, "
+            "replies(id, content, author/displayName, createdTime))"
+        )
+        results: List[Dict[str, Any]] = []
+
+        while True:
+            try:
+                response = (
+                    self._service.comments()
+                    .list(
+                        fileId=file_id,
+                        includeDeleted=False,
+                        fields=fields,
+                        pageToken=page_token,
+                        pageSize=100,
+                    )
+                    .execute()
+                )
+            except HttpError as error:
+                logger.error("Failed to list comments for {}: {}", file_id, error)
+                raise
+
+            for comment in response.get("comments", []):
+                comment_id = comment.get("id")
+                results.append(
+                    {
+                        "comment_id": comment_id,
+                        "content": comment.get("content", ""),
+                        "author_display_name": (comment.get("author") or {}).get(
+                            "displayName", ""
+                        ),
+                        "created_time": comment.get("createdTime", ""),
+                    }
+                )
+                for reply in comment.get("replies", []):
+                    results.append(
+                        {
+                            "comment_id": comment_id,
+                            "content": reply.get("content", ""),
+                            "author_display_name": (reply.get("author") or {}).get(
+                                "displayName", ""
+                            ),
+                            "created_time": reply.get("createdTime", ""),
+                        }
+                    )
+
+            page_token = response.get("nextPageToken")
+            if not page_token:
+                break
+
+        return results
+
+    def trash_file(self, file_id: str) -> Dict[str, Any]:
+        """
+        Move a file to the trash (reversible). Returns ``{id, trashed}``.
+        """
+        try:
+            return (
+                self._service.files()
+                .update(
+                    fileId=file_id,
+                    body={"trashed": True},
+                    supportsAllDrives=True,
+                    fields="id, trashed",
+                )
+                .execute()
+            )
+        except HttpError as error:
+            logger.error("Failed to trash file {}: {}", file_id, error)
+            raise
+
     def delete_folder(
         self,
         folder_id: str,

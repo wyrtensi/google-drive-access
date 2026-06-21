@@ -49,11 +49,34 @@ class _FakeFilesListAndUpdate(_FakeFilesList):
 
 
 class _FakeService:
-    def __init__(self, files_api):
+    def __init__(self, files_api, comments_api=None):
         self.files_api = files_api
+        self.comments_api = comments_api
 
     def files(self):
         return self.files_api
+
+    def comments(self):
+        return self.comments_api
+
+
+class _FakeCommentsList:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def list(self, **kwargs):
+        self.calls.append(kwargs)
+        return _FakeRequest(self.responses.pop(0))
+
+
+class _FakeFilesUpdateOnly:
+    def __init__(self):
+        self.update_calls = []
+
+    def update(self, **kwargs):
+        self.update_calls.append(kwargs)
+        return _FakeRequest({"id": kwargs.get("fileId"), "trashed": True})
 
 
 class _FakePermissions(DrivePermissions):
@@ -221,6 +244,98 @@ def test_move_file_clears_cached_children(tmp_path):
     )
 
     assert len(files_api.list_api.calls) == 4
+
+
+def test_list_comments_flattens_replies_and_paginates():
+    responses = [
+        {
+            "comments": [
+                {
+                    "id": "c1",
+                    "content": "delete",
+                    "author": {"displayName": "Alice"},
+                    "createdTime": "2026-01-01T00:00:00Z",
+                    "replies": [
+                        {
+                            "id": "r1",
+                            "content": "agreed",
+                            "author": {"displayName": "Bob"},
+                            "createdTime": "2026-01-02T00:00:00Z",
+                        }
+                    ],
+                }
+            ],
+            "nextPageToken": "tok",
+        },
+        {
+            "comments": [
+                {
+                    "id": "c2",
+                    "content": "keep",
+                    "author": {"displayName": "Carol"},
+                    "createdTime": "2026-01-03T00:00:00Z",
+                }
+            ]
+        },
+    ]
+    comments_api = _FakeCommentsList(responses)
+    service = _FakeService(None, comments_api=comments_api)
+
+    result = DriveFiles(service, cache=ListFolderChildrenCache()).list_comments(
+        "file-1"
+    )
+
+    assert len(comments_api.calls) == 2
+    first_call = comments_api.calls[0]
+    assert first_call["fileId"] == "file-1"
+    assert first_call["includeDeleted"] is False
+    assert comments_api.calls[1]["pageToken"] == "tok"
+
+    assert result == [
+        {
+            "comment_id": "c1",
+            "content": "delete",
+            "author_display_name": "Alice",
+            "created_time": "2026-01-01T00:00:00Z",
+        },
+        {
+            "comment_id": "c1",
+            "content": "agreed",
+            "author_display_name": "Bob",
+            "created_time": "2026-01-02T00:00:00Z",
+        },
+        {
+            "comment_id": "c2",
+            "content": "keep",
+            "author_display_name": "Carol",
+            "created_time": "2026-01-03T00:00:00Z",
+        },
+    ]
+
+
+def test_list_comments_handles_missing_author():
+    responses = [{"comments": [{"id": "c1", "content": "x"}]}]
+    comments_api = _FakeCommentsList(responses)
+    service = _FakeService(None, comments_api=comments_api)
+
+    result = DriveFiles(service, cache=ListFolderChildrenCache()).list_comments("f")
+
+    assert result[0]["author_display_name"] == ""
+
+
+def test_trash_file_sends_trashed_true_with_all_drives_support():
+    files_api = _FakeFilesUpdateOnly()
+    service = _FakeService(files_api)
+
+    result = DriveFiles(service, cache=ListFolderChildrenCache()).trash_file("file-9")
+
+    assert len(files_api.update_calls) == 1
+    call = files_api.update_calls[0]
+    assert call["fileId"] == "file-9"
+    assert call["body"] == {"trashed": True}
+    assert call["supportsAllDrives"] is True
+    assert call["fields"] == "id, trashed"
+    assert result == {"id": "file-9", "trashed": True}
 
 
 def test_ensure_public_subdir_delegates_to_permissions(tmp_path):
