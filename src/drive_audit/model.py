@@ -17,6 +17,8 @@ class ModerateDeleteConfig:
     scan_roots: List[str] = field(default_factory=list)
     max_per_run: int = 200
     report_csv: str = "deletions-report.csv"
+    use_activity_api: bool = False
+    allowed_commenter_domains: List[str] = field(default_factory=list)
 
 
 @dataclass

@@ -65,6 +65,12 @@ def build_moderate_delete_config(config_data: Dict[str, Any]) -> ModerateDeleteC
         scan_roots=list(section.get("scan_roots", defaults.scan_roots)),
         max_per_run=int(section.get("max_per_run", defaults.max_per_run)),
         report_csv=str(section.get("report_csv", defaults.report_csv)),
+        use_activity_api=bool(
+            section.get("use_activity_api", defaults.use_activity_api)
+        ),
+        allowed_commenter_domains=list(
+            section.get("allowed_commenter_domains", defaults.allowed_commenter_domains)
+        ),
     )
 
 

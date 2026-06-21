@@ -66,11 +66,11 @@
 - Modify: `data/config.example.yml`
 - Modify: `tests/test_moderate_delete.py` (или относящийся config-тест)
 
-- [ ] В `ModerateDeleteConfig` добавить `use_activity_api: bool = False` и `allowed_commenter_domains: List[str] = field(default_factory=list)`.
-- [ ] В `build_moderate_delete_config` читать `use_activity_api` (`bool(section.get(...))`) и `allowed_commenter_domains` (`list(section.get(...))`) с дефолтами из `ModerateDeleteConfig()`.
-- [ ] В `data/config.example.yml` (блок `commands.moderate_delete`) заменить закомментированные "reserved" строки на активные: `use_activity_api: false` и `allowed_commenter_domains: ["expertizeme.org"]` с комментарием о требуемой Cloud-настройке (включить Drive Activity API + People API, scopes `drive.activity.readonly`/`directory.readonly`, domain-wide delegation через `delegated_user`).
-- [ ] Тесты config builder: дефолты `use_activity_api=False`, `allowed_commenter_domains=[]`; переопределение из секции (`use_activity_api=True`, список доменов).
-- [ ] Прогнать `pytest` — зелёное.
+- [x] В `ModerateDeleteConfig` добавить `use_activity_api: bool = False` и `allowed_commenter_domains: List[str] = field(default_factory=list)`.
+- [x] В `build_moderate_delete_config` читать `use_activity_api` (`bool(section.get(...))`) и `allowed_commenter_domains` (`list(section.get(...))`) с дефолтами из `ModerateDeleteConfig()`.
+- [x] В `data/config.example.yml` (блок `commands.moderate_delete`) заменить закомментированные "reserved" строки на активные: `use_activity_api: false` и `allowed_commenter_domains: ["expertizeme.org"]` с комментарием о требуемой Cloud-настройке (включить Drive Activity API + People API, scopes `drive.activity.readonly`/`directory.readonly`, domain-wide delegation через `delegated_user`).
+- [x] Тесты config builder: дефолты `use_activity_api=False`, `allowed_commenter_domains=[]`; переопределение из секции (`use_activity_api=True`, список доменов).
+- [x] Прогнать `pytest` — зелёное.
 
 ### Task 3: Интеграция строгого фильтра в `scan` / `run_moderate_delete`
 

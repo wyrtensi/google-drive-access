@@ -51,9 +51,15 @@ commands:
     scan_roots: []                            # folder ids to scan; empty = whole drive
     max_per_run: 200                          # safety cap on deletions per apply run
     report_csv: "deletions-report.csv"        # CSV report written to output.dir
-    # Reserved for a future strict-trust path (not implemented in MVP):
-    # allowed_commenter_domains: []           # restrict trusted commenters by email domain
-    # use_activity_api: false                 # resolve commenter identity via Activity/People API
+    use_activity_api: false                   # strict mode: resolve commenter identity via Drive Activity + People API
+    allowed_commenter_domains:                # restrict trusted commenters by email domain (strict mode only)
+      - "expertizeme.org"
+    # Strict mode (use_activity_api: true) requires Cloud setup:
+    #   - enable Drive Activity API + People API in the Google Cloud project
+    #   - grant the service account scopes drive.activity.readonly + directory.readonly
+    #   - configure domain-wide delegation so calls run as `delegated_user`
+    # When enabled, only candidates whose trigger-comment author resolves to an
+    # allowed domain reach the Sheet; external/unresolved authors are excluded.
 
 output:
   dir: "./data"

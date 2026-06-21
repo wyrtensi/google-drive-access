@@ -77,6 +77,8 @@ def test_build_moderate_delete_config_defaults():
     assert md_config.scan_roots == []
     assert md_config.max_per_run == 200
     assert md_config.report_csv == "deletions-report.csv"
+    assert md_config.use_activity_api is False
+    assert md_config.allowed_commenter_domains == []
 
 
 def test_build_moderate_delete_config_defaults_with_empty_section():
@@ -96,6 +98,8 @@ def test_build_moderate_delete_config_overrides():
                 "scan_roots": ["folder1", "folder2"],
                 "max_per_run": 50,
                 "report_csv": "custom-report.csv",
+                "use_activity_api": True,
+                "allowed_commenter_domains": ["expertizeme.org", "example.com"],
             }
         }
     }
@@ -108,6 +112,8 @@ def test_build_moderate_delete_config_overrides():
     assert md_config.scan_roots == ["folder1", "folder2"]
     assert md_config.max_per_run == 50
     assert md_config.report_csv == "custom-report.csv"
+    assert md_config.use_activity_api is True
+    assert md_config.allowed_commenter_domains == ["expertizeme.org", "example.com"]
 
 
 def test_load_config_reads_yaml(tmp_path):
