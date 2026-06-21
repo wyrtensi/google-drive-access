@@ -301,6 +301,19 @@ def test_update_status_missing_row_returns_false():
     assert client.update_status("nope", "nope", "trashed") is False
 
 
+def test_update_status_empty_sheet_returns_false():
+    # pending tab never created -> no values at all.
+    client, _ = _client()
+    assert client.update_status("f1", "c1", "trashed") is False
+
+
+def test_update_status_missing_header_returns_false():
+    # Header row lacks the required ``status`` column.
+    store = {PENDING_TAB: [["file_id", "comment_id"], ["f1", "c1"]]}
+    client, _ = _client(store)
+    assert client.update_status("f1", "c1", "trashed") is False
+
+
 # ---------------------------------------------------------------------------
 # append_deleted / read_deleted
 # ---------------------------------------------------------------------------
@@ -958,6 +971,16 @@ def test_run_moderate_delete_dispatches_apply(monkeypatch, tmp_path):
     assert captured["apply"] is True
 
 
+def test_run_moderate_delete_rejects_unknown_action(monkeypatch, tmp_path):
+    service = FakeSheetsService()
+    monkeypatch.setattr(md, "get_sheets_service", lambda drive_config: service)
+    config_data = {"commands": {"moderate_delete": {"sheet_id": "sheet123"}}}
+    args = SimpleNamespace(action="bogus")
+
+    with pytest.raises(ValueError, match="Unsupported moderate_delete action"):
+        md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)
+
+
 def test_run_moderate_delete_dispatches_report(monkeypatch, tmp_path):
     service = FakeSheetsService()
     monkeypatch.setattr(md, "get_sheets_service", lambda drive_config: service)
@@ -1099,6 +1122,29 @@ def test_apply_ensures_tabs_when_applying(monkeypatch, tmp_path):
     md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
 
     assert calls, "apply(--apply) must ensure tabs exist before writing"
+
+
+def test_apply_ensures_tabs_before_first_trash(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+    _install_apply_fakes(monkeypatch, {"f1": _meta()})
+    order = []
+    original = client.ensure_tabs
+    monkeypatch.setattr(
+        client, "ensure_tabs", lambda: (order.append("ensure_tabs"), original())[1]
+    )
+    monkeypatch.setattr(
+        md, "trash_file", lambda service, file_id: order.append("trash")
+    )
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert "trash" in order, "approved row should have been trashed"
+    assert order.index("ensure_tabs") < order.index(
+        "trash"
+    ), "tabs must exist before any destructive write so the audit trail is safe"
 
 
 def test_apply_dry_run_does_not_ensure_tabs(monkeypatch, tmp_path):

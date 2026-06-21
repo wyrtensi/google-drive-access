@@ -145,7 +145,9 @@ def scan(
     ``domain_resolver`` is supplied, a strict domain check runs *after* the display-name
     filter: the trigger comment's author email domain (resolved via Drive Activity +
     People) must be in ``allowed_commenter_domains`` (case-insensitive). Authors whose
-    domain cannot be resolved or is not allowed are excluded.
+    domain cannot be resolved or is not allowed are excluded. Strict mode only resolves
+    top-level comments: a trigger written as a *reply* is keyed by its own reply id,
+    which Drive Activity does not expose, so it never resolves and is excluded.
 
     Folders are skipped. When ``scan_roots`` is set, only descendants of those folder
     ids are considered. ``dry_run`` logs candidates without writing to the Sheet.

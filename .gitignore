@@ -210,3 +210,5 @@ data/
 !data/config.example.yml
 
 .claude/skills/
+# Ralphex working artifacts (briefs, progress logs)
+.ralphex*

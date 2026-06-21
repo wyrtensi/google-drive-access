@@ -58,6 +58,8 @@ isort src tests
 - `scanner.py` - Main logic: builds file tree, resolves paths, applies policies
 - `policy.py` - Policy enforcement: detects public files outside public folders
 - `access_service.py` - Creates folders, grants access, URL ID extraction, Planfix integration
+- `sheets_client.py` - Isolated Google Sheets v4 client (own `spreadsheets` scope) backing the `moderate_delete` pending/deleted tabs
+- `drive_activity.py` - Isolated Drive Activity v2 + People v1 clients (`CommenterDomainResolver`) resolving a comment author's email domain for `moderate_delete` strict mode
 - `http/` - HTTP route handlers package (see `src/drive_audit/http/AGENTS.md`)
 - `http_utils.py` - Shared HTTP utilities (JsonRequestHandler, LocalizedError) — used by both http/ and non-HTTP modules
 

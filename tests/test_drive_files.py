@@ -323,6 +323,37 @@ def test_list_comments_handles_missing_author():
     assert result[0]["author_display_name"] == ""
 
 
+def test_list_comments_reply_without_id_falls_back_to_parent_id():
+    responses = [
+        {
+            "comments": [
+                {
+                    "id": "c1",
+                    "content": "delete",
+                    "author": {"displayName": "Alice"},
+                    "createdTime": "2026-01-01T00:00:00Z",
+                    "replies": [
+                        {
+                            "content": "agreed",
+                            "author": {"displayName": "Bob"},
+                            "createdTime": "2026-01-02T00:00:00Z",
+                        }
+                    ],
+                }
+            ]
+        }
+    ]
+    comments_api = _FakeCommentsList(responses)
+    service = _FakeService(None, comments_api=comments_api)
+
+    result = DriveFiles(service, cache=ListFolderChildrenCache()).list_comments("f")
+
+    # Reply lacks its own id, so it must fall back to the parent comment id
+    # (never an empty key that would weaken the (file_id, comment_id) upsert key).
+    assert [r["comment_id"] for r in result] == ["c1", "c1"]
+    assert result[1]["author_display_name"] == "Bob"
+
+
 def test_trash_file_sends_trashed_true_with_all_drives_support():
     files_api = _FakeFilesUpdateOnly()
     service = _FakeService(files_api)

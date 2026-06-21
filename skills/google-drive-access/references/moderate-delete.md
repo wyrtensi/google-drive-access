@@ -41,6 +41,7 @@ Config block `commands.moderate_delete`:
 The Comments API does not return the author's email, so `displayName` stays best-effort. Strict mode resolves the **real email of the specific trigger comment's author** and keeps a candidate only if the email domain is in `allowed_commenter_domains`.
 
 - Resolution goes through Drive Activity API v2 (the author `knownUser` is matched by `legacyCommentId`/`legacyDiscussionId`) and People API (author email → domain, the part after `@`, lower-cased).
+- Strict mode only resolves **top-level comments**. A `delete` written as a *reply* is keyed by its own reply id, which Drive Activity does not expose as a `legacyCommentId`/`legacyDiscussionId`, so it never resolves and is excluded (safe, fail-closed). Put the `delete` trigger in a top-level comment when strict mode is on.
 - External and **unresolved** authors are excluded strictly: if there is no activity, no `knownUser`, no email, or no directory access, the candidate never reaches the Sheet (the reason is logged).
 - Filter order in `scan`: `comment_trigger` → (if set) `allowed_commenter_names` (displayName) → (if strict mode and domains are configured) domain check.
 - With `use_activity_api: false` behaviour is unchanged: no Activity/People calls are made, only the best-effort name filter + the `approve` gate apply.
