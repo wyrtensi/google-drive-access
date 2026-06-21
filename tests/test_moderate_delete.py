@@ -334,3 +334,188 @@ def test_append_deleted_empty_is_noop():
     client.ensure_tabs()
     assert client.append_deleted([], total=0) == 0
     assert client.read_deleted() == []
+
+
+# ---------------------------------------------------------------------------
+# scan command
+# ---------------------------------------------------------------------------
+
+from types import SimpleNamespace
+
+from drive_audit.commands import moderate_delete as md
+from drive_audit.model import ModerateDeleteConfig
+
+ROOT_ID = "root123"
+
+
+def _raw_file(file_id, name, parents, mime="application/vnd.google-apps.document"):
+    return {
+        "id": file_id,
+        "name": name,
+        "mimeType": mime,
+        "parents": parents,
+        "createdTime": "2026-01-01T00:00:00.000Z",
+        "modifiedTime": "2026-02-01T00:00:00.000Z",
+        "size": "100",
+    }
+
+
+def _raw_folder(file_id, name, parents):
+    folder = _raw_file(
+        file_id, name, parents, mime="application/vnd.google-apps.folder"
+    )
+    folder.pop("size", None)
+    return folder
+
+
+def _comment(comment_id, content, author):
+    return {
+        "comment_id": comment_id,
+        "content": content,
+        "author_display_name": author,
+        "created_time": "2026-03-01T00:00:00.000Z",
+    }
+
+
+def _install_drive_fakes(monkeypatch, raw_files, comments_by_id):
+    monkeypatch.setattr(
+        md, "list_files", lambda service, drive_id, limit=None: list(raw_files)
+    )
+    monkeypatch.setattr(
+        md,
+        "list_comments",
+        lambda service, file_id: list(comments_by_id.get(file_id, [])),
+    )
+
+
+def test_scan_matches_trigger_and_filters_names(monkeypatch, tmp_path):
+    raw_files = [
+        _raw_file("f1", "doc1", [ROOT_ID]),
+        _raw_file("f2", "doc2", [ROOT_ID]),
+    ]
+    comments = {
+        "f1": [
+            _comment("c-alice", "delete", "Alice"),
+            _comment("c-bob", "Delete", "Bob"),
+        ],
+        "f2": [_comment("c-x", "please delete this file", "Alice")],
+    }
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    client, _ = _client()
+    config = _drive_config(tmp_path)
+    md_config = ModerateDeleteConfig(
+        sheet_id="sheet123", allowed_commenter_names=["Alice"]
+    )
+
+    candidates = md.scan(None, client, config, md_config)
+
+    # Only Alice's exact "delete" on f1 survives the name filter and the trigger.
+    assert len(candidates) == 1
+    assert candidates[0]["file_id"] == "f1"
+    assert candidates[0]["comment_id"] == "c-alice"
+    assert candidates[0]["status"] == "pending"
+    assert candidates[0]["approve"] == ""
+
+    rows = client.read_pending()
+    assert {(r["file_id"], r["comment_id"]) for r in rows} == {("f1", "c-alice")}
+
+
+def test_scan_trigger_handles_case_and_whitespace(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "  DELETE  ", "Carol")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    client, _ = _client()
+    md_config = ModerateDeleteConfig(sheet_id="sheet123")
+    candidates = md.scan(None, client, _drive_config(tmp_path), md_config)
+
+    assert len(candidates) == 1
+    assert candidates[0]["commenter"] == "Carol"
+
+
+def test_scan_skips_folders(monkeypatch, tmp_path):
+    raw_files = [_raw_folder("folder1", "Bin", [ROOT_ID])]
+    comments = {"folder1": [_comment("c1", "delete", "Alice")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    client, _ = _client()
+    md_config = ModerateDeleteConfig(sheet_id="sheet123")
+    candidates = md.scan(None, client, _drive_config(tmp_path), md_config)
+
+    assert candidates == []
+    assert client.read_pending() == []
+
+
+def test_scan_dry_run_does_not_write(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Alice")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    client, service = _client()
+    md_config = ModerateDeleteConfig(sheet_id="sheet123")
+    candidates = md.scan(None, client, _drive_config(tmp_path), md_config, dry_run=True)
+
+    assert len(candidates) == 1
+    # Nothing was persisted to the sheet.
+    assert service.store == {}
+
+
+def test_scan_is_idempotent(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Alice")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    client, _ = _client()
+    config = _drive_config(tmp_path)
+    md_config = ModerateDeleteConfig(sheet_id="sheet123")
+
+    md.scan(None, client, config, md_config)
+    md.scan(None, client, config, md_config)
+
+    rows = client.read_pending()
+    assert len(rows) == 1
+
+
+def test_scan_respects_scan_roots(monkeypatch, tmp_path):
+    raw_files = [
+        _raw_folder("folderA", "A", [ROOT_ID]),
+        _raw_file("in_a", "doc_in_a", ["folderA"]),
+        _raw_file("out", "doc_out", [ROOT_ID]),
+    ]
+    comments = {
+        "in_a": [_comment("c1", "delete", "Alice")],
+        "out": [_comment("c2", "delete", "Alice")],
+    }
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    client, _ = _client()
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", scan_roots=["folderA"])
+    candidates = md.scan(None, client, _drive_config(tmp_path), md_config)
+
+    assert {c["file_id"] for c in candidates} == {"in_a"}
+
+
+def test_run_moderate_delete_dispatches_scan(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Alice")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    service = FakeSheetsService()
+    monkeypatch.setattr(md, "get_sheets_service", lambda drive_config: service)
+
+    config_data = {"commands": {"moderate_delete": {"sheet_id": "sheet123"}}}
+    args = SimpleNamespace(action="scan", dry_run=False)
+
+    md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)
+
+    assert any(
+        row[:2] == ["f1", "c1"] for row in service.store.get(PENDING_TAB, [])[1:]
+    )
+
+
+def test_run_moderate_delete_requires_sheet_id(tmp_path):
+    config_data = {"commands": {"moderate_delete": {}}}
+    args = SimpleNamespace(action="scan", dry_run=False)
+    with pytest.raises(ValueError):
+        md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)

@@ -86,11 +86,11 @@
 - Modify: `src/drive_audit/commands/__init__.py`
 - Modify: `tests/test_moderate_delete.py`
 
-- [ ] `scan(service, sheets_client, drive_config, md_config, dry_run)`: `list_files` → `build_file_tree` (получить `location`/`mime_type`), фильтр по `scan_roots` (если задан — потомки указанных id; иначе весь drive), пропуск папок; для каждого файла `list_comments`, матч `comment_trigger` по содержимому, фильтр по `allowed_commenter_names` (если список непустой; иначе пропускаем фильтр и полагаемся на гейт `approve`); сбор строк-кандидатов (status=`pending`, approve пусто), `ensure_tabs` + `upsert_pending`; `dry_run` — только лог без записи
-- [ ] `run_moderate_delete(args, config_data, drive_config, service)` — диспетчер по `args.action`; строит `md_config` через `build_moderate_delete_config` и `SheetsClient` через `get_sheets_service`; ветка `scan`
-- [ ] регистрация: импорт + `COMMAND_REGISTRY["moderate_delete"]`, `COMMAND_LOG_FILES["moderate_delete"]`, сабпарсер `moderate_delete` с позиционным `action` (`scan`/`apply`/`report`), флагами `--dry-run` (scan) и `--apply` (apply)
-- [ ] тесты scan: матч триггера (регистр, пробелы), фильтр имён, пропуск папок, идемпотентность через фейк SheetsClient, dry-run не пишет
-- [ ] `pytest tests/test_moderate_delete.py` — должно пройти
+- [x] `scan(service, sheets_client, drive_config, md_config, dry_run)`: `list_files` → `build_file_tree` (получить `location`/`mime_type`), фильтр по `scan_roots` (если задан — потомки указанных id; иначе весь drive), пропуск папок; для каждого файла `list_comments`, матч `comment_trigger` по содержимому, фильтр по `allowed_commenter_names` (если список непустой; иначе пропускаем фильтр и полагаемся на гейт `approve`); сбор строк-кандидатов (status=`pending`, approve пусто), `ensure_tabs` + `upsert_pending`; `dry_run` — только лог без записи
+- [x] `run_moderate_delete(args, config_data, drive_config, service)` — диспетчер по `args.action`; строит `md_config` через `build_moderate_delete_config` и `SheetsClient` через `get_sheets_service`; ветка `scan`
+- [x] регистрация: импорт + `COMMAND_REGISTRY["moderate_delete"]`, `COMMAND_LOG_FILES["moderate_delete"]`, сабпарсер `moderate_delete` с позиционным `action` (`scan`/`apply`/`report`), флагами `--dry-run` (scan) и `--apply` (apply)
+- [x] тесты scan: матч триггера (регистр, пробелы), фильтр имён, пропуск папок, идемпотентность через фейк SheetsClient, dry-run не пишет
+- [x] `pytest tests/test_moderate_delete.py` — должно пройти
 
 ### Task 5: команда apply + отчёт (+ report)
 
