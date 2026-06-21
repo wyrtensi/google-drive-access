@@ -237,6 +237,10 @@ def apply(
 
     Returns the list of deletion records (would-be deletions in dry-run).
     """
+    if apply:
+        # Guarantee both tabs exist before any real write so a missing ``deleted``
+        # tab can never lose the audit trail after files have been trashed.
+        sheets_client.ensure_tabs()
     pending = sheets_client.read_pending()
     approved = [
         row
@@ -274,7 +278,8 @@ def apply(
                 sheets_client.update_status(file_id, comment_id, "no_access")
             continue
 
-        can_trash = meta.get("capabilities", {}).get("canTrash", True)
+        # Destructive op: if the capability can't be confirmed, refuse to trash.
+        can_trash = (meta.get("capabilities") or {}).get("canTrash", False)
         if not can_trash:
             logger.warning("No permission to trash {} ({})", name, file_id)
             if apply:
@@ -317,6 +322,7 @@ def report(
     md_config: ModerateDeleteConfig,
 ) -> List[Dict[str, Any]]:
     """Rebuild the CSV report from the ``deleted`` tab. Returns the rows written."""
+    sheets_client.ensure_tabs()
     rows = sheets_client.read_deleted()
     output_path = _report_path(drive_config, md_config)
     _write_report_csv(rows, output_path)

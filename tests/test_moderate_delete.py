@@ -768,3 +768,145 @@ def test_run_moderate_delete_dispatches_report(monkeypatch, tmp_path):
     md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)
 
     assert called.get("ran") is True
+
+
+# ---------------------------------------------------------------------------
+# apply: error paths, non-pending skip, ensure_tabs wiring (audit-trail safety)
+# ---------------------------------------------------------------------------
+
+
+def test_apply_marks_error_when_metadata_read_fails(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+
+    def boom(service, file_id):
+        raise RuntimeError("metadata boom")
+
+    monkeypatch.setattr(md, "get_file_metadata", boom)
+    monkeypatch.setattr(md, "_utcnow_iso", lambda: FIXED_NOW)
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert deleted == []
+    statuses = {r["file_id"]: r["status"] for r in client.read_pending()}
+    assert statuses["f1"] == "error"
+
+
+def test_apply_marks_error_when_trash_fails(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+    monkeypatch.setattr(md, "get_file_metadata", lambda service, file_id: _meta())
+
+    def boom(service, file_id):
+        raise RuntimeError("trash boom")
+
+    monkeypatch.setattr(md, "trash_file", boom)
+    monkeypatch.setattr(md, "_utcnow_iso", lambda: FIXED_NOW)
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert deleted == []
+    statuses = {r["file_id"]: r["status"] for r in client.read_pending()}
+    assert statuses["f1"] == "error"
+    assert client.read_deleted() == []
+
+
+def test_apply_continues_past_failing_file(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending(
+        [
+            _pending_row("bad", "c1", approve="yes"),
+            _pending_row("ok", "c2", approve="yes"),
+        ]
+    )
+
+    def meta(service, file_id):
+        if file_id == "bad":
+            raise RuntimeError("boom")
+        return _meta()
+
+    trashed = []
+    monkeypatch.setattr(md, "get_file_metadata", meta)
+    monkeypatch.setattr(
+        md, "trash_file", lambda service, file_id: trashed.append(file_id)
+    )
+    monkeypatch.setattr(md, "_utcnow_iso", lambda: FIXED_NOW)
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert trashed == ["ok"]
+    statuses = {r["file_id"]: r["status"] for r in client.read_pending()}
+    assert statuses["bad"] == "error"
+    assert statuses["ok"] == "trashed"
+
+
+def test_apply_skips_non_pending_even_if_approved(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending(
+        [
+            _pending_row("done", "c1", status="trashed", approve="yes"),
+            _pending_row("rej", "c2", status="rejected", approve="yes"),
+        ]
+    )
+    trashed = _install_apply_fakes(monkeypatch, {"done": _meta(), "rej": _meta()})
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert trashed == []
+    assert deleted == []
+
+
+def test_apply_skips_when_capabilities_missing(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+    meta = _meta()
+    meta.pop("capabilities")  # API omitted capabilities -> cannot confirm canTrash
+    trashed = _install_apply_fakes(monkeypatch, {"f1": meta})
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert trashed == []
+    statuses = {r["file_id"]: r["status"] for r in client.read_pending()}
+    assert statuses["f1"] == "no_access"
+    assert deleted == []
+
+
+def test_apply_ensures_tabs_when_applying(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+    _install_apply_fakes(monkeypatch, {"f1": _meta()})
+    calls = []
+    original = client.ensure_tabs
+    monkeypatch.setattr(
+        client, "ensure_tabs", lambda: (calls.append(True), original())[1]
+    )
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert calls, "apply(--apply) must ensure tabs exist before writing"
+
+
+def test_apply_dry_run_does_not_ensure_tabs(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+    _install_apply_fakes(monkeypatch, {"f1": _meta()})
+    calls = []
+    monkeypatch.setattr(client, "ensure_tabs", lambda: calls.append(True))
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    md.apply(None, client, _apply_config(tmp_path), md_config, apply=False)
+
+    assert calls == [], "dry-run apply must not create/modify tabs"

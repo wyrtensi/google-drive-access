@@ -295,7 +295,8 @@ class DriveFiles:
 
         Returns a flat list of dicts shaped as
         ``{comment_id, content, author_display_name, created_time}`` where each
-        reply is emitted as its own entry (carrying the parent comment id).
+        reply is emitted as its own entry keyed by its own reply id (so a reply
+        never collides with its parent comment or its siblings).
         Deleted comments are excluded.
         """
         page_token = None
@@ -337,7 +338,7 @@ class DriveFiles:
                 for reply in comment.get("replies", []):
                     results.append(
                         {
-                            "comment_id": comment_id,
+                            "comment_id": reply.get("id", comment_id),
                             "content": reply.get("content", ""),
                             "author_display_name": (reply.get("author") or {}).get(
                                 "displayName", ""

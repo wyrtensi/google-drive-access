@@ -299,7 +299,7 @@ def test_list_comments_flattens_replies_and_paginates():
             "created_time": "2026-01-01T00:00:00Z",
         },
         {
-            "comment_id": "c1",
+            "comment_id": "r1",
             "content": "agreed",
             "author_display_name": "Bob",
             "created_time": "2026-01-02T00:00:00Z",
