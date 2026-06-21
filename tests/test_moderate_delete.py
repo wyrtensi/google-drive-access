@@ -923,6 +923,26 @@ def test_apply_writes_report_csv_and_deleted_tab(monkeypatch, tmp_path):
     assert reader[0]["deleted_at"] == FIXED_NOW
 
 
+def test_apply_records_deletion_even_if_status_writeback_fails(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+    _install_apply_fakes(monkeypatch, {"f1": _meta(name="a")})
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    # The file is already trashed; a transient Sheets failure on the status
+    # write-back must not lose the deletion from the audit trail.
+    def boom(file_id, comment_id, status):
+        raise RuntimeError("sheets boom")
+
+    monkeypatch.setattr(client, "update_status", boom)
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert {r["file_id"] for r in deleted} == {"f1"}
+    assert {r["file_id"] for r in client.read_deleted()} == {"f1"}
+
+
 def test_report_rebuilds_csv_from_deleted(tmp_path):
     client, _ = _client()
     client.ensure_tabs()

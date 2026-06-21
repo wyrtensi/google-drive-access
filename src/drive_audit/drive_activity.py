@@ -166,11 +166,18 @@ class CommenterDomainResolver:
             self._email_cache[person_name] = None
             return None
 
-        for entry in person.get("emailAddresses", []) or []:
-            value = entry.get("value")
-            if value:
-                email = value
-                break
+        # Prefer the address flagged primary: the People API does not guarantee
+        # ordering, and resolving a non-primary alias could match a domain the
+        # author's primary identity is not actually in (weakening the filter).
+        emails = person.get("emailAddresses", []) or []
+        chosen = next(
+            (e for e in emails if (e.get("metadata") or {}).get("primary")),
+            None,
+        )
+        if chosen is None and emails:
+            chosen = emails[0]
+        if chosen:
+            email = chosen.get("value")
 
         if not email:
             logger.debug("No email for person {}", person_name)

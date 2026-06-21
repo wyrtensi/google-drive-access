@@ -338,7 +338,17 @@ def apply(
             sheets_client.update_status(file_id, comment_id, "error")
             continue
 
-        sheets_client.update_status(file_id, comment_id, "trashed")
+        # The file is already trashed: a failed status write-back must never stop
+        # the deletion from being recorded, or the audit trail loses a real delete.
+        try:
+            sheets_client.update_status(file_id, comment_id, "trashed")
+        except Exception as error:
+            logger.error(
+                "Trashed {} ({}) but failed to mark row trashed: {}",
+                name,
+                file_id,
+                error,
+            )
         deleted_rows.append(record)
         logger.info("Trashed {} ({})", name, file_id)
 

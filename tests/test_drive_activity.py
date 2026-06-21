@@ -65,6 +65,10 @@ class FakePeople:
         email = self._emails_by_person.get(resourceName)
         if email is None:
             return _Executable({})
+        # A list value is treated as ready-made emailAddresses entries (so tests
+        # can exercise primary/metadata ordering); a string is the simple case.
+        if isinstance(email, list):
+            return _Executable({"emailAddresses": email})
         return _Executable({"emailAddresses": [{"value": email}]})
 
 
@@ -314,6 +318,34 @@ def test_resolve_domain_prefers_comment_primary_action():
         {
             "people/editor": "editor@other.com",
             "people/commenter": "alice@expertizeme.org",
+        },
+    )
+    assert resolver.resolve_domain("F1", "c1") == "expertizeme.org"
+
+
+def test_resolve_domain_prefers_primary_email_over_alias():
+    pages = [{"activities": [_comment_activity("c1", "people/p1", kind="comment")]}]
+    resolver, _, _ = _resolver(
+        {"items/F1": pages},
+        {
+            "people/p1": [
+                {"value": "alias@other.com"},
+                {"value": "alice@expertizeme.org", "metadata": {"primary": True}},
+            ]
+        },
+    )
+    assert resolver.resolve_domain("F1", "c1") == "expertizeme.org"
+
+
+def test_resolve_domain_falls_back_to_first_email_when_no_primary():
+    pages = [{"activities": [_comment_activity("c1", "people/p1", kind="comment")]}]
+    resolver, _, _ = _resolver(
+        {"items/F1": pages},
+        {
+            "people/p1": [
+                {"value": "alice@expertizeme.org"},
+                {"value": "alias@other.com"},
+            ]
         },
     )
     assert resolver.resolve_domain("F1", "c1") == "expertizeme.org"
