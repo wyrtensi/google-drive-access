@@ -256,6 +256,45 @@ python -m drive_audit.commands filter_permissions \
   --csv-save data/filtered.csv
 ```
 
+### moderate_delete
+
+Moderated, reversible deletion driven by a `delete` comment plus a human approval gate in a Google Sheet. Reviewers flag a file by leaving a `delete` comment in Drive; approved files are moved to the **trash** (reversible), never hard-deleted, and every deletion is recorded in the Sheet and a CSV report.
+
+Configure the command under `commands.moderate_delete` in `data/config.yml` (see `data/config.example.yml`):
+
+```yaml
+commands:
+  moderate_delete:
+    sheet_id: "<GOOGLE_SHEET_ID>"            # Google Sheet for pending/deleted tabs
+    comment_trigger: "(?i)^\\s*delete\\s*$"   # regex matched against comment content
+    allowed_commenter_names:                  # trusted commenters by displayName (best-effort)
+      - "Jane Doe"
+    scan_roots: []                            # folder ids to scan; empty = whole drive
+    max_per_run: 200                          # safety cap on deletions per apply run
+    report_csv: "deletions-report.csv"        # CSV report written to output.dir
+```
+
+The service account needs **Editor** access on the Sheet (it creates the `pending`/`deleted` tabs on first run) and the **Content manager** role on the Shared Drive to trash files. An extra OAuth scope `https://www.googleapis.com/auth/spreadsheets` is requested only for the Sheets service.
+
+Workflow:
+
+```bash
+# 1. Collect candidates into the pending tab
+python -m drive_audit.commands --config data/config.yml moderate_delete scan
+
+# 2. A reviewer sets approve=yes (or да) on rows in the pending tab,
+#    then preview what would be trashed (dry-run by default)
+python -m drive_audit.commands --config data/config.yml moderate_delete apply
+
+# 3. Trash the approved rows for real
+python -m drive_audit.commands --config data/config.yml moderate_delete apply --apply
+
+# Rebuild the CSV report from the deleted tab
+python -m drive_audit.commands --config data/config.yml moderate_delete report
+```
+
+Only rows with `status=pending` and `approve` in `{yes, да}` are actioned; folders and files the account cannot trash are skipped and marked `no_access`. Restore mistakes from Drive's trash. See `skills/google-drive-access/references/moderate-delete.md` for the full runbook and Sheet schema.
+
 ## Testing and coverage
 
 Install test dependencies with the optional `test` extras and run pytest with coverage enabled:

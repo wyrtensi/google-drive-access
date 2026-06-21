@@ -112,7 +112,7 @@
 
 ### Task 7: Update documentation
 
-- [ ] `data/use-cases/moderate_delete.md` (RU) и `skills/google-drive-access/references/moderate_delete.md` (EN) — runbook scan/apply/report, схема Sheet, конфиг, доступ сервис-аккаунту (Editor на таблицу, роль Content manager на диске)
-- [ ] строка в `skills/google-drive-access/SKILL.md` Quick Reference
-- [ ] раздел в `README.md` (user-facing) + новые конфиг-ключи задокументированы в `config.example.yml`
-- [ ] анонимизация: только плейсхолдеры, без реальных id/токенов/email
+- [x] `data/use-cases/moderate_delete.md` (RU) и `skills/google-drive-access/references/moderate-delete.md` (EN) — runbook scan/apply/report, схема Sheet, конфиг, доступ сервис-аккаунту (Editor на таблицу, роль Content manager на диске)
+- [x] строка в `skills/google-drive-access/SKILL.md` Quick Reference
+- [x] раздел в `README.md` (user-facing) + новые конфиг-ключи задокументированы в `config.example.yml`
+- [x] анонимизация: только плейсхолдеры, без реальных id/токенов/email
