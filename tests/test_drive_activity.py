@@ -410,3 +410,71 @@ def test_resolve_domain_none_when_target_not_a_comment():
         {"people/p1": "alice@expertizeme.org"},
     )
     assert resolver.resolve_domain("F1", "c1") is None
+
+
+# ---------------------------------------------------------------------------
+# Fail-closed on API exceptions (Activity / People errors -> excluded)
+# ---------------------------------------------------------------------------
+
+
+class _RaisingActivities:
+    def query(self, body):
+        raise RuntimeError("activity 403: API not enabled")
+
+
+class _RaisingActivityService:
+    def activities(self):
+        return _RaisingActivities()
+
+
+class _RaisingPeople:
+    def __init__(self):
+        self.requests = []
+
+    def get(self, resourceName, personFields):
+        self.requests.append((resourceName, personFields))
+        raise RuntimeError("people 429: rate limited")
+
+
+class _RaisingPeopleService:
+    def __init__(self):
+        self._people = _RaisingPeople()
+
+    def people(self):
+        return self._people
+
+
+def test_resolve_domain_fails_closed_when_activity_query_raises():
+    # Activity API error must NOT propagate (which would abort the whole scan):
+    # it resolves to None so the candidate is strictly excluded.
+    resolver = CommenterDomainResolver(
+        _RaisingActivityService(),
+        FakePeopleService({"people/p1": "a@expertizeme.org"}),
+    )
+    assert resolver.resolve_domain("F1", "c1") is None
+
+
+def test_resolve_domain_fails_closed_when_people_get_raises():
+    activity = FakeActivityService(
+        {"items/F1": [{"activities": [_comment_activity("c1", "people/p1")]}]}
+    )
+    people = _RaisingPeopleService()
+    resolver = CommenterDomainResolver(activity, people)
+
+    assert resolver.resolve_domain("F1", "c1") is None
+    # The failed People lookup is cached as None -> a second resolve does not re-hit.
+    assert resolver.resolve_domain("F1", "c1") is None
+    assert len(people._people.requests) == 1
+
+
+def test_resolve_domain_excludes_reply_trigger_comment_id():
+    # A trigger written as a *reply* is keyed by its own reply id, which Drive
+    # Activity never exposes via legacyCommentId/legacyDiscussionId -> no match
+    # -> None -> excluded (documented strict-mode limitation).
+    resolver, _activity, people = _resolver(
+        {"items/F1": [{"activities": [_comment_activity("c1", "people/p1")]}]},
+        {"people/p1": "a@expertizeme.org"},
+    )
+    assert resolver.resolve_domain("F1", "reply-r1") is None
+    # short-circuits before People when no activity matches the comment id
+    assert people._people.requests == []

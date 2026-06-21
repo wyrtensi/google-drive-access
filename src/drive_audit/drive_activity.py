@@ -161,7 +161,7 @@ class CommenterDomainResolver:
                 .get(resourceName=person_name, personFields="emailAddresses")
                 .execute()
             )
-        except Exception as error:  # pragma: no cover - defensive logging
+        except Exception as error:
             logger.debug("People lookup failed for {}: {}", person_name, error)
             self._email_cache[person_name] = None
             return None
@@ -185,13 +185,28 @@ class CommenterDomainResolver:
         return email
 
     def resolve_domain(self, file_id: str, comment_id: str) -> Optional[str]:
-        """Return the lower-cased email domain of the comment author, or ``None``."""
-        person_name = self._find_person_name(file_id, comment_id)
-        if not person_name:
-            return None
+        """Return the lower-cased email domain of the comment author, or ``None``.
 
-        email = self._resolve_email(person_name)
-        if not email or "@" not in email:
-            return None
+        Fail-closed: ANY error (Activity/People API not enabled, missing delegation
+        or scope, rate limiting, transport failure) resolves to ``None`` so the
+        caller strictly excludes the candidate instead of aborting the whole scan.
+        """
+        try:
+            person_name = self._find_person_name(file_id, comment_id)
+            if not person_name:
+                return None
 
-        return email.split("@")[1].lower()
+            email = self._resolve_email(person_name)
+            if not email or "@" not in email:
+                return None
+
+            return email.split("@")[1].lower()
+        except Exception as error:
+            logger.warning(
+                "Strict-domain resolution failed for comment {} on file {} "
+                "(treating as unresolved -> excluded): {}",
+                comment_id,
+                file_id,
+                error,
+            )
+            return None

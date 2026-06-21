@@ -30,7 +30,9 @@ requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+# "." keeps the repo root importable so cross-module test helpers
+# (e.g. `from tests.test_drive_activity import ...`) resolve under bare `pytest`.
+pythonpath = ["src", "."]
 
 [tool.black]
 line-length = 88
