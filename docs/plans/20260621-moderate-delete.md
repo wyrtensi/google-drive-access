@@ -106,9 +106,9 @@
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] `pytest --cov=src --cov-report=term` — все тесты зелёные
-- [ ] `black src tests` и `isort src tests` — без изменений (отформатировано)
-- [ ] покрытие новых модулей (`sheets_client.py`, `commands/moderate_delete.py`) ≥ 80%
+- [x] `pytest --cov=src --cov-report=term` — все тесты зелёные (156 passed)
+- [x] `black src tests` и `isort src tests` — без изменений (отформатировано)
+- [x] покрытие новых модулей (`sheets_client.py` 96%, `commands/moderate_delete.py` 90%) ≥ 80%
 
 ### Task 7: Update documentation
 
