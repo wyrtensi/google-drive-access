@@ -90,10 +90,10 @@
 
 ### Task 4: Verify acceptance criteria
 
-- [ ] Полный `pytest` — все тесты зелёные (существующие + новые).
-- [ ] `black src tests` — без изменений; `isort src tests` — без изменений.
-- [ ] Запустить `pytest --cov=src --cov-report=term`; убедиться, что новые ветки (`drive_activity.py`, строгий путь в `scan`) покрыты ≥80%.
-- [ ] Проверить приёмку: `use_activity_api: false` → ноль Activity/People вызовов, поведение как раньше; `use_activity_api: true` + `allowed_commenter_domains: ["expertizeme.org"]` → в Sheet только подтверждённые домены; существующие drive/spreadsheets scopes не изменены; новых зависимостей нет.
+- [x] Полный `pytest` — все тесты зелёные (существующие + новые). (189 passed)
+- [x] `black src tests` — без изменений; `isort src tests` — без изменений. (65 files unchanged, isort clean)
+- [x] Запустить `pytest --cov=src --cov-report=term`; убедиться, что новые ветки (`drive_activity.py`, строгий путь в `scan`) покрыты ≥80%. (drive_activity.py 100%, moderate_delete.py 95%)
+- [x] Проверить приёмку: `use_activity_api: false` → ноль Activity/People вызовов, поведение как раньше; `use_activity_api: true` + `allowed_commenter_domains: ["expertizeme.org"]` → в Sheet только подтверждённые домены; существующие drive/spreadsheets scopes не изменены; новых зависимостей нет. (verified: isolated ACTIVITY/PEOPLE scopes, deps unchanged)
 
 ### Task 5: Update documentation (синк по AGENTS.md)
 
