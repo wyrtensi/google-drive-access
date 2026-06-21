@@ -519,3 +519,252 @@ def test_run_moderate_delete_requires_sheet_id(tmp_path):
     args = SimpleNamespace(action="scan", dry_run=False)
     with pytest.raises(ValueError):
         md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)
+
+
+# ---------------------------------------------------------------------------
+# apply / report commands
+# ---------------------------------------------------------------------------
+
+FIXED_NOW = "2026-06-21T12:00:00+00:00"
+
+
+def _meta(
+    name="doc",
+    mime="application/vnd.google-apps.document",
+    can_trash=True,
+    created="2026-05-01T00:00:00.000Z",
+    modified="2026-05-02T00:00:00.000Z",
+):
+    return {
+        "id": "x",
+        "name": name,
+        "mimeType": mime,
+        "createdTime": created,
+        "modifiedTime": modified,
+        "capabilities": {"canTrash": can_trash},
+    }
+
+
+def _install_apply_fakes(monkeypatch, meta_by_id):
+    trashed = []
+    monkeypatch.setattr(
+        md, "get_file_metadata", lambda service, file_id: dict(meta_by_id[file_id])
+    )
+    monkeypatch.setattr(
+        md, "trash_file", lambda service, file_id: trashed.append(file_id)
+    )
+    monkeypatch.setattr(md, "_utcnow_iso", lambda: FIXED_NOW)
+    return trashed
+
+
+def _apply_config(tmp_path):
+    config = _drive_config(tmp_path)
+    config.output_dir = str(tmp_path)
+    return config
+
+
+def _read_csv(path: Path):
+    import csv as _csv
+
+    with path.open(encoding="utf-8") as handle:
+        return list(_csv.DictReader(handle))
+
+
+def test_apply_only_trashes_approved_yes_and_da(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending(
+        [
+            _pending_row("f1", "c1", approve="yes"),
+            _pending_row("f2", "c2", approve=""),
+            _pending_row("f3", "c3", approve="no"),
+            _pending_row("f4", "c4", approve="ДА"),
+        ]
+    )
+    trashed = _install_apply_fakes(monkeypatch, {f"f{i}": _meta() for i in range(1, 5)})
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert sorted(trashed) == ["f1", "f4"]
+    assert {r["file_id"] for r in deleted} == {"f1", "f4"}
+
+
+def test_apply_dry_run_does_not_trash_or_write(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+    trashed = _install_apply_fakes(monkeypatch, {"f1": _meta()})
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=False)
+
+    assert trashed == []
+    assert len(deleted) == 1  # would-be deletion still reported
+    rows = {(r["file_id"], r["comment_id"]): r for r in client.read_pending()}
+    assert rows[("f1", "c1")]["status"] == "pending"
+    assert client.read_deleted() == []
+    assert not (tmp_path / "report.csv").exists()
+
+
+def test_apply_respects_max_per_run(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending(
+        [_pending_row(f"f{i}", f"c{i}", approve="yes") for i in range(5)]
+    )
+    trashed = _install_apply_fakes(monkeypatch, {f"f{i}": _meta() for i in range(5)})
+    md_config = ModerateDeleteConfig(
+        sheet_id="sheet123", max_per_run=2, report_csv="report.csv"
+    )
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert len(trashed) == 2
+    assert len(deleted) == 2
+
+
+def test_apply_skips_folders_and_no_trash_capability(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending(
+        [
+            _pending_row("folder", "c1", approve="yes"),
+            _pending_row("locked", "c2", approve="yes"),
+            _pending_row("ok", "c3", approve="yes"),
+        ]
+    )
+    trashed = _install_apply_fakes(
+        monkeypatch,
+        {
+            "folder": _meta(mime="application/vnd.google-apps.folder"),
+            "locked": _meta(can_trash=False),
+            "ok": _meta(),
+        },
+    )
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    assert trashed == ["ok"]
+    statuses = {
+        (r["file_id"], r["comment_id"]): r["status"] for r in client.read_pending()
+    }
+    assert statuses[("folder", "c1")] == "no_access"
+    assert statuses[("locked", "c2")] == "no_access"
+    assert statuses[("ok", "c3")] == "trashed"
+
+
+def test_apply_records_dates_from_metadata_before_deletion(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending([_pending_row("f1", "c1", approve="yes")])
+    _install_apply_fakes(
+        monkeypatch,
+        {
+            "f1": _meta(
+                name="Live Name",
+                created="2099-01-01T00:00:00.000Z",
+                modified="2099-02-02T00:00:00.000Z",
+            )
+        },
+    )
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    deleted = md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    record = deleted[0]
+    assert record["name"] == "Live Name"
+    assert record["created"] == "2099-01-01T00:00:00.000Z"
+    assert record["modified"] == "2099-02-02T00:00:00.000Z"
+    assert record["deleted_at"] == FIXED_NOW
+    assert record["approved_by"] == "yes"
+    assert record["commenter"] == "Alice"
+
+
+def test_apply_writes_report_csv_and_deleted_tab(monkeypatch, tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.upsert_pending(
+        [
+            _pending_row("f1", "c1", approve="yes"),
+            _pending_row("f2", "c2", approve="да"),
+        ]
+    )
+    _install_apply_fakes(monkeypatch, {"f1": _meta(name="a"), "f2": _meta(name="b")})
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="report.csv")
+
+    md.apply(None, client, _apply_config(tmp_path), md_config, apply=True)
+
+    deleted = client.read_deleted()
+    assert {r["file_id"] for r in deleted} == {"f1", "f2"}
+
+    csv_path = tmp_path / "report.csv"
+    assert csv_path.exists()
+    reader = _read_csv(csv_path)
+    assert {r["file_id"] for r in reader} == {"f1", "f2"}
+    assert reader[0]["commenter"] == "Alice"
+    assert reader[0]["deleted_at"] == FIXED_NOW
+
+
+def test_report_rebuilds_csv_from_deleted(tmp_path):
+    client, _ = _client()
+    client.ensure_tabs()
+    client.append_deleted(
+        [
+            {
+                "file_id": "f9",
+                "name": "old",
+                "path": "/p",
+                "created": "2026-01-01",
+                "modified": "2026-02-01",
+                "deleted_at": "2026-06-01",
+                "approved_by": "yes",
+                "commenter": "Bob",
+            }
+        ],
+        total=1,
+    )
+    md_config = ModerateDeleteConfig(sheet_id="sheet123", report_csv="rebuilt.csv")
+
+    rows = md.report(client, _apply_config(tmp_path), md_config)
+
+    assert len(rows) == 1
+    csv_path = tmp_path / "rebuilt.csv"
+    assert csv_path.exists()
+    reader = _read_csv(csv_path)
+    assert reader[0]["file_id"] == "f9"
+    assert reader[0]["commenter"] == "Bob"
+
+
+def test_run_moderate_delete_dispatches_apply(monkeypatch, tmp_path):
+    service = FakeSheetsService()
+    monkeypatch.setattr(md, "get_sheets_service", lambda drive_config: service)
+    captured = {}
+
+    def fake_apply(service_arg, sheets_client, drive_config, md_config, apply=False):
+        captured["apply"] = apply
+        return []
+
+    monkeypatch.setattr(md, "apply", fake_apply)
+    config_data = {"commands": {"moderate_delete": {"sheet_id": "sheet123"}}}
+    args = SimpleNamespace(action="apply", apply=True)
+
+    md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)
+
+    assert captured["apply"] is True
+
+
+def test_run_moderate_delete_dispatches_report(monkeypatch, tmp_path):
+    service = FakeSheetsService()
+    monkeypatch.setattr(md, "get_sheets_service", lambda drive_config: service)
+    called = {}
+    monkeypatch.setattr(
+        md, "report", lambda *args, **kwargs: called.setdefault("ran", True)
+    )
+    config_data = {"commands": {"moderate_delete": {"sheet_id": "sheet123"}}}
+    args = SimpleNamespace(action="report")
+
+    md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)
+
+    assert called.get("ran") is True

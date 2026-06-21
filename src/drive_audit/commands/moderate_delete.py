@@ -6,19 +6,30 @@ Actions (dispatched by ``run_moderate_delete``):
 - ``scan`` — list Drive files, find those whose comments match ``comment_trigger``
   (optionally restricted to ``allowed_commenter_names``), and upsert the
   candidates into the Sheet's ``pending`` tab (idempotent by ``file_id``+``comment_id``).
-- ``apply`` / ``report`` — added in a later task.
+- ``apply`` — trash ``pending`` rows the human gate approved (``approve`` ∈
+  ``{yes, да}``), recording every deletion in the ``deleted`` tab and a CSV report.
+  Dry-run by default; ``--apply`` performs the actual (reversible) trashing.
+- ``report`` — rebuild the CSV report from the ``deleted`` tab.
 """
 
+import csv
+import os
 import re
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from loguru import logger
 
 from ..config_loader import build_moderate_delete_config
-from ..google_client import list_comments, list_files
+from ..google_client import list_comments, list_files, trash_file
 from ..model import DriveConfig, FileInfo, ModerateDeleteConfig
 from ..scanner import build_file_tree
-from ..sheets_client import SheetsClient, get_sheets_service
+from ..sheets_client import DELETED_HEADERS, SheetsClient, get_sheets_service
+
+FOLDER_MIME = "application/vnd.google-apps.folder"
+
+# ``approve`` cell values (case-insensitive) that authorise a deletion.
+APPROVE_VALUES = {"yes", "да"}
 
 
 def _format_dt(value: Any) -> str:
@@ -33,6 +44,44 @@ def _format_dt(value: Any) -> str:
 
 def _file_link(file_id: str) -> str:
     return f"https://drive.google.com/file/d/{file_id}/view"
+
+
+def _utcnow_iso() -> str:
+    """Current UTC timestamp as an ISO string (isolated so tests can patch it)."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def get_file_metadata(service, file_id: str) -> Dict[str, Any]:
+    """Fetch the metadata needed before trashing (dates + trash capability).
+
+    Defined locally (rather than reusing the Drive facade) so the ``apply`` action
+    can request exactly ``createdTime``/``modifiedTime``/``mimeType``/``canTrash``.
+    """
+    return (
+        service.files()
+        .get(
+            fileId=file_id,
+            supportsAllDrives=True,
+            fields="id, name, mimeType, createdTime, modifiedTime, capabilities/canTrash",
+        )
+        .execute()
+    )
+
+
+def _report_path(drive_config: DriveConfig, md_config: ModerateDeleteConfig) -> str:
+    return os.path.join(drive_config.output_dir, md_config.report_csv)
+
+
+def _write_report_csv(rows: List[Dict[str, Any]], output_path: str) -> None:
+    """Write deletion records to ``output_path`` (same column set as the ``deleted`` tab)."""
+    directory = os.path.dirname(output_path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(output_path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=DELETED_HEADERS)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({header: row.get(header, "") for header in DELETED_HEADERS})
 
 
 def _is_under_roots(
@@ -154,6 +203,127 @@ def scan(
     return candidates
 
 
+def _deleted_record(
+    row: Dict[str, Any], meta: Dict[str, Any], deleted_at: str
+) -> Dict[str, Any]:
+    """Build a ``deleted``-tab/report row, taking dates from fresh metadata."""
+    return {
+        "file_id": row.get("file_id", ""),
+        "name": meta.get("name") or row.get("name", ""),
+        "path": row.get("path", ""),
+        "created": meta.get("createdTime") or row.get("created", ""),
+        "modified": meta.get("modifiedTime") or row.get("modified", ""),
+        "deleted_at": deleted_at,
+        "approved_by": row.get("approve", ""),
+        "commenter": row.get("commenter", ""),
+    }
+
+
+def apply(
+    service,
+    sheets_client: SheetsClient,
+    drive_config: DriveConfig,
+    md_config: ModerateDeleteConfig,
+    apply: bool = False,
+) -> List[Dict[str, Any]]:
+    """Trash approved ``pending`` rows and record every deletion.
+
+    A row is actioned when its ``status`` is ``pending`` and the human gate set
+    ``approve`` to one of :data:`APPROVE_VALUES` (case-insensitive). At most
+    ``md_config.max_per_run`` rows are processed. For each, metadata is fetched
+    *before* deletion so the recorded dates reflect the live file; folders and files
+    where ``canTrash`` is false are skipped and marked ``no_access``. Without
+    ``apply`` the function is a dry-run: it logs what would happen and writes nothing.
+
+    Returns the list of deletion records (would-be deletions in dry-run).
+    """
+    pending = sheets_client.read_pending()
+    approved = [
+        row
+        for row in pending
+        if row.get("status", "").strip().lower() == "pending"
+        and row.get("approve", "").strip().lower() in APPROVE_VALUES
+    ]
+
+    limit = md_config.max_per_run
+    if limit and limit > 0 and len(approved) > limit:
+        logger.info(
+            "Limiting to max_per_run={} of {} approved rows", limit, len(approved)
+        )
+        approved = approved[:limit]
+
+    deleted_rows: List[Dict[str, Any]] = []
+    for row in approved:
+        file_id = row.get("file_id", "")
+        comment_id = row.get("comment_id", "")
+        name = row.get("name", "")
+
+        try:
+            meta = get_file_metadata(service, file_id)
+        except Exception as error:
+            logger.warning(
+                "Failed to read metadata for {} ({}): {}", name, file_id, error
+            )
+            if apply:
+                sheets_client.update_status(file_id, comment_id, "error")
+            continue
+
+        if meta.get("mimeType") == FOLDER_MIME:
+            logger.warning("Refusing to trash folder {} ({})", name, file_id)
+            if apply:
+                sheets_client.update_status(file_id, comment_id, "no_access")
+            continue
+
+        can_trash = meta.get("capabilities", {}).get("canTrash", True)
+        if not can_trash:
+            logger.warning("No permission to trash {} ({})", name, file_id)
+            if apply:
+                sheets_client.update_status(file_id, comment_id, "no_access")
+            continue
+
+        record = _deleted_record(row, meta, _utcnow_iso())
+
+        if not apply:
+            logger.info("[dry-run] would trash {} ({})", name, file_id)
+            deleted_rows.append(record)
+            continue
+
+        try:
+            trash_file(service, file_id)
+        except Exception as error:
+            logger.error("Failed to trash {} ({}): {}", name, file_id, error)
+            sheets_client.update_status(file_id, comment_id, "error")
+            continue
+
+        sheets_client.update_status(file_id, comment_id, "trashed")
+        deleted_rows.append(record)
+        logger.info("Trashed {} ({})", name, file_id)
+
+    total = len(deleted_rows)
+    if apply and deleted_rows:
+        sheets_client.append_deleted(deleted_rows, total=total)
+        _write_report_csv(deleted_rows, _report_path(drive_config, md_config))
+
+    if apply:
+        logger.info("moderate_delete apply: trashed {} files", total)
+    else:
+        logger.info("moderate_delete dry-run: {} files would be trashed", total)
+    return deleted_rows
+
+
+def report(
+    sheets_client: SheetsClient,
+    drive_config: DriveConfig,
+    md_config: ModerateDeleteConfig,
+) -> List[Dict[str, Any]]:
+    """Rebuild the CSV report from the ``deleted`` tab. Returns the rows written."""
+    rows = sheets_client.read_deleted()
+    output_path = _report_path(drive_config, md_config)
+    _write_report_csv(rows, output_path)
+    logger.info("Rebuilt report with {} rows -> {}", len(rows), output_path)
+    return rows
+
+
 def run_moderate_delete(args, config_data, drive_config, service) -> None:
     """Dispatch a ``moderate_delete`` action (``scan``/``apply``/``report``)."""
     md_config = build_moderate_delete_config(config_data)
@@ -172,5 +342,15 @@ def run_moderate_delete(args, config_data, drive_config, service) -> None:
             md_config,
             dry_run=getattr(args, "dry_run", False),
         )
+    elif action == "apply":
+        apply(
+            service,
+            sheets_client,
+            drive_config,
+            md_config,
+            apply=getattr(args, "apply", False),
+        )
+    elif action == "report":
+        report(sheets_client, drive_config, md_config)
     else:
         raise ValueError(f"Unsupported moderate_delete action: {action}")

@@ -98,11 +98,11 @@
 - Modify: `src/drive_audit/commands/moderate_delete.py`
 - Modify: `tests/test_moderate_delete.py`
 
-- [ ] `apply(service, sheets_client, drive_config, md_config, apply)`: `read_pending` → строки с `status=pending` и `approve ∈ {yes, да}` (без регистра); лимит `max_per_run`; для каждой — `get_file_metadata` (fields с `createdTime,modifiedTime,name,mimeType,capabilities/canTrash`) ДО удаления; безопасность: пропуск папок и при `canTrash=false` → статус `no_access`; при `apply` — `trash_file`, успех → `update_status=trashed` + `append_deleted` (+ CSV `report_csv` в `output_dir` по образцу `save_files_csv`), ошибка → `error`; dry-run по умолчанию (только лог, как `delete_empty_folders`)
-- [ ] отчёт: колонки `name,path,created,modified` + служебные `file_id,deleted_at,approved_by,commenter`; итог «всего удалено N» в лог и строкой-итогом/ячейкой в `deleted`
-- [ ] `report` (опц.): пересобрать CSV из вкладки `deleted` (read → `save`-стиль CSV)
-- [ ] тесты apply: только `approve=yes` удаляются; dry-run vs `--apply`; `max_per_run`; пропуск папок/`canTrash=false`→`no_access`; даты берутся до удаления; содержимое отчёта и итог N; `report` пересобирает CSV
-- [ ] `pytest tests/test_moderate_delete.py` — должно пройти
+- [x] `apply(service, sheets_client, drive_config, md_config, apply)`: `read_pending` → строки с `status=pending` и `approve ∈ {yes, да}` (без регистра); лимит `max_per_run`; для каждой — `get_file_metadata` (fields с `createdTime,modifiedTime,name,mimeType,capabilities/canTrash`) ДО удаления; безопасность: пропуск папок и при `canTrash=false` → статус `no_access`; при `apply` — `trash_file`, успех → `update_status=trashed` + `append_deleted` (+ CSV `report_csv` в `output_dir` по образцу `save_files_csv`), ошибка → `error`; dry-run по умолчанию (только лог, как `delete_empty_folders`)
+- [x] отчёт: колонки `name,path,created,modified` + служебные `file_id,deleted_at,approved_by,commenter`; итог «всего удалено N» в лог и строкой-итогом/ячейкой в `deleted`
+- [x] `report` (опц.): пересобрать CSV из вкладки `deleted` (read → `save`-стиль CSV)
+- [x] тесты apply: только `approve=yes` удаляются; dry-run vs `--apply`; `max_per_run`; пропуск папок/`canTrash=false`→`no_access`; даты берутся до удаления; содержимое отчёта и итог N; `report` пересобирает CSV
+- [x] `pytest tests/test_moderate_delete.py` — должно пройти
 
 ### Task 6: Verify acceptance criteria
 
