@@ -21,6 +21,11 @@ from typing import Any, Dict, List
 from loguru import logger
 
 from ..config_loader import build_moderate_delete_config
+from ..drive_activity import (
+    CommenterDomainResolver,
+    get_activity_service,
+    get_people_service,
+)
 from ..google_client import list_comments, list_files, trash_file
 from ..model import DriveConfig, FileInfo, ModerateDeleteConfig
 from ..scanner import build_file_tree
@@ -127,6 +132,7 @@ def scan(
     drive_config: DriveConfig,
     md_config: ModerateDeleteConfig,
     dry_run: bool = False,
+    domain_resolver=None,
 ) -> List[Dict[str, Any]]:
     """Collect files flagged for deletion and upsert them into the ``pending`` tab.
 
@@ -134,6 +140,13 @@ def scan(
     ``md_config.comment_trigger``. When ``allowed_commenter_names`` is non-empty the
     commenter's display name must be in that (best-effort, case-insensitive) set;
     otherwise no name filter is applied and the human ``approve`` gate is relied upon.
+
+    When ``use_activity_api`` and ``allowed_commenter_domains`` are set and a
+    ``domain_resolver`` is supplied, a strict domain check runs *after* the display-name
+    filter: the trigger comment's author email domain (resolved via Drive Activity +
+    People) must be in ``allowed_commenter_domains`` (case-insensitive). Authors whose
+    domain cannot be resolved or is not allowed are excluded.
+
     Folders are skipped. When ``scan_roots`` is set, only descendants of those folder
     ids are considered. ``dry_run`` logs candidates without writing to the Sheet.
     """
@@ -150,6 +163,17 @@ def scan(
         if name and name.strip()
     }
     trigger = re.compile(md_config.comment_trigger)
+
+    strict_domain = bool(
+        md_config.use_activity_api
+        and md_config.allowed_commenter_domains
+        and domain_resolver is not None
+    )
+    allowed_domains = {
+        domain.strip().lower()
+        for domain in md_config.allowed_commenter_domains
+        if domain and domain.strip()
+    }
 
     candidates: List[Dict[str, Any]] = []
     scanned = 0
@@ -177,6 +201,18 @@ def scan(
             commenter = (entry.get("author_display_name", "") or "").strip().lower()
             if allowed and commenter not in allowed:
                 continue
+            if strict_domain:
+                comment_id = entry.get("comment_id", "")
+                domain = domain_resolver.resolve_domain(file_info.id, comment_id)
+                if not domain or domain.lower() not in allowed_domains:
+                    logger.info(
+                        "Strict domain reject: file {} ({}) comment {} domain={}",
+                        file_info.name,
+                        file_info.id,
+                        comment_id,
+                        domain,
+                    )
+                    continue
             candidates.append(_candidate_row(file_info, entry))
 
     logger.info(
@@ -341,12 +377,19 @@ def run_moderate_delete(args, config_data, drive_config, service) -> None:
 
     action = args.action
     if action == "scan":
+        domain_resolver = None
+        if md_config.use_activity_api and md_config.allowed_commenter_domains:
+            domain_resolver = CommenterDomainResolver(
+                get_activity_service(drive_config),
+                get_people_service(drive_config),
+            )
         scan(
             service,
             sheets_client,
             drive_config,
             md_config,
             dry_run=getattr(args, "dry_run", False),
+            domain_resolver=domain_resolver,
         )
     elif action == "apply":
         apply(

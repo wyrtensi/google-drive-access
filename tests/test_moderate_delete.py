@@ -522,6 +522,209 @@ def test_run_moderate_delete_requires_sheet_id(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# scan: strict commenter-domain filter (use_activity_api)
+# ---------------------------------------------------------------------------
+
+from drive_audit.drive_activity import CommenterDomainResolver
+from tests.test_drive_activity import (
+    FakeActivityService,
+    FakePeopleService,
+    _comment_activity,
+)
+
+
+def _strict_resolver(pages_by_item, emails_by_person):
+    return CommenterDomainResolver(
+        FakeActivityService(pages_by_item), FakePeopleService(emails_by_person)
+    )
+
+
+def test_scan_strict_domain_keeps_trusted_author(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Alice")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    resolver = _strict_resolver(
+        {"items/f1": [{"activities": [_comment_activity("c1", "people/p1")]}]},
+        {"people/p1": "alice@expertizeme.org"},
+    )
+
+    client, _ = _client()
+    md_config = ModerateDeleteConfig(
+        sheet_id="sheet123",
+        use_activity_api=True,
+        allowed_commenter_domains=["ExpertizeMe.org"],
+    )
+    candidates = md.scan(
+        None, client, _drive_config(tmp_path), md_config, domain_resolver=resolver
+    )
+
+    assert {c["file_id"] for c in candidates} == {"f1"}
+
+
+def test_scan_strict_domain_excludes_foreign_domain(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Mallory")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    resolver = _strict_resolver(
+        {"items/f1": [{"activities": [_comment_activity("c1", "people/p1")]}]},
+        {"people/p1": "mallory@evil.com"},
+    )
+
+    client, _ = _client()
+    md_config = ModerateDeleteConfig(
+        sheet_id="sheet123",
+        use_activity_api=True,
+        allowed_commenter_domains=["expertizeme.org"],
+    )
+    candidates = md.scan(
+        None, client, _drive_config(tmp_path), md_config, domain_resolver=resolver
+    )
+
+    assert candidates == []
+    assert client.read_pending() == []
+
+
+def test_scan_strict_domain_excludes_unresolved_author(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Ghost")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    # No activity for the file -> resolve_domain returns None -> strict reject.
+    resolver = _strict_resolver({"items/f1": []}, {})
+
+    client, _ = _client()
+    md_config = ModerateDeleteConfig(
+        sheet_id="sheet123",
+        use_activity_api=True,
+        allowed_commenter_domains=["expertizeme.org"],
+    )
+    candidates = md.scan(
+        None, client, _drive_config(tmp_path), md_config, domain_resolver=resolver
+    )
+
+    assert candidates == []
+
+
+def test_scan_strict_domain_excludes_person_without_email(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Alice")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    # Activity resolves to a person, but People returns no email -> reject.
+    resolver = _strict_resolver(
+        {"items/f1": [{"activities": [_comment_activity("c1", "people/p1")]}]},
+        {},
+    )
+
+    client, _ = _client()
+    md_config = ModerateDeleteConfig(
+        sheet_id="sheet123",
+        use_activity_api=True,
+        allowed_commenter_domains=["expertizeme.org"],
+    )
+    candidates = md.scan(
+        None, client, _drive_config(tmp_path), md_config, domain_resolver=resolver
+    )
+
+    assert candidates == []
+
+
+def test_scan_strict_domain_not_applied_without_resolver(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Alice")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    client, _ = _client()
+    # use_activity_api set but no resolver passed -> best-effort, no domain gate.
+    md_config = ModerateDeleteConfig(
+        sheet_id="sheet123",
+        use_activity_api=True,
+        allowed_commenter_domains=["expertizeme.org"],
+    )
+    candidates = md.scan(None, client, _drive_config(tmp_path), md_config)
+
+    assert {c["file_id"] for c in candidates} == {"f1"}
+
+
+def test_run_moderate_delete_strict_mode_builds_resolver(monkeypatch, tmp_path):
+    raw_files = [
+        _raw_file("f1", "doc1", [ROOT_ID]),
+        _raw_file("f2", "doc2", [ROOT_ID]),
+    ]
+    comments = {
+        "f1": [_comment("c1", "delete", "Alice")],
+        "f2": [_comment("c2", "delete", "Mallory")],
+    }
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    service = FakeSheetsService()
+    monkeypatch.setattr(md, "get_sheets_service", lambda drive_config: service)
+    monkeypatch.setattr(
+        md,
+        "get_activity_service",
+        lambda drive_config: FakeActivityService(
+            {
+                "items/f1": [{"activities": [_comment_activity("c1", "people/p1")]}],
+                "items/f2": [{"activities": [_comment_activity("c2", "people/p2")]}],
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        md,
+        "get_people_service",
+        lambda drive_config: FakePeopleService(
+            {
+                "people/p1": "alice@expertizeme.org",
+                "people/p2": "mallory@evil.com",
+            }
+        ),
+    )
+
+    config_data = {
+        "commands": {
+            "moderate_delete": {
+                "sheet_id": "sheet123",
+                "use_activity_api": True,
+                "allowed_commenter_domains": ["expertizeme.org"],
+            }
+        }
+    }
+    args = SimpleNamespace(action="scan", dry_run=False)
+
+    md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)
+
+    keys = {tuple(row[:2]) for row in service.store.get(PENDING_TAB, [])[1:]}
+    assert keys == {("f1", "c1")}
+
+
+def test_run_moderate_delete_default_skips_activity_services(monkeypatch, tmp_path):
+    raw_files = [_raw_file("f1", "doc1", [ROOT_ID])]
+    comments = {"f1": [_comment("c1", "delete", "Alice")]}
+    _install_drive_fakes(monkeypatch, raw_files, comments)
+
+    service = FakeSheetsService()
+    monkeypatch.setattr(md, "get_sheets_service", lambda drive_config: service)
+
+    def _boom(drive_config):
+        raise AssertionError("activity/people services must not be built by default")
+
+    monkeypatch.setattr(md, "get_activity_service", _boom)
+    monkeypatch.setattr(md, "get_people_service", _boom)
+
+    # Default config: use_activity_api unset -> no resolver, best-effort behaviour.
+    config_data = {"commands": {"moderate_delete": {"sheet_id": "sheet123"}}}
+    args = SimpleNamespace(action="scan", dry_run=False)
+
+    md.run_moderate_delete(args, config_data, _drive_config(tmp_path), None)
+
+    assert any(
+        row[:2] == ["f1", "c1"] for row in service.store.get(PENDING_TAB, [])[1:]
+    )
+
+
+# ---------------------------------------------------------------------------
 # apply / report commands
 # ---------------------------------------------------------------------------
 

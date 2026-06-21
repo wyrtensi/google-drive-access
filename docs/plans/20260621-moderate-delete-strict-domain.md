@@ -78,15 +78,15 @@
 - Modify: `src/drive_audit/commands/moderate_delete.py`
 - Modify: `tests/test_moderate_delete.py`
 
-- [ ] `scan(...)` — добавить параметр `domain_resolver=None`. После прохождения trigger и displayName-фильтра, если `md_config.use_activity_api and md_config.allowed_commenter_domains and domain_resolver is not None`:
-  - [ ] `domain = domain_resolver.resolve_domain(file_info.id, entry["comment_id"])`;
-  - [ ] набор `allowed_domains = {d.strip().lower() for d in md_config.allowed_commenter_domains if d and d.strip()}`;
-  - [ ] оставить кандидата только если `domain and domain.lower() in allowed_domains`; иначе `logger.info`/`debug` skip и `continue` (нерезолв `None` → skip).
-- [ ] `run_moderate_delete` (ветка `action == "scan"`): если `md_config.use_activity_api and md_config.allowed_commenter_domains` — построить `get_activity_service(drive_config)` + `get_people_service(drive_config)` и `CommenterDomainResolver(...)`, прокинуть в `scan(..., domain_resolver=resolver)`; иначе `domain_resolver=None` (строгий код не вызывается). Импортировать новые символы из `..drive_activity`.
-- [ ] Тесты в `tests/test_moderate_delete.py` (строить реальный `CommenterDomainResolver` поверх локальных fake Activity/People сервисов и передавать в `md.scan`):
-  - [ ] строгий режим: автор из `expertizeme.org` остаётся; чужой домен исключён; нерезолв (нет активности / нет `knownUser` / people без email) исключён — каждый с логом.
-  - [ ] default (`use_activity_api=False`): через `run_moderate_delete` с `get_activity_service`/`get_people_service`, замоканными на «бросить, если вызваны», убедиться что resolver не строится и поведение best-effort сохраняется (никаких Activity/People вызовов).
-- [ ] Прогнать `pytest tests/test_moderate_delete.py` — зелёное.
+- [x] `scan(...)` — добавить параметр `domain_resolver=None`. После прохождения trigger и displayName-фильтра, если `md_config.use_activity_api and md_config.allowed_commenter_domains and domain_resolver is not None`:
+  - [x] `domain = domain_resolver.resolve_domain(file_info.id, entry["comment_id"])`;
+  - [x] набор `allowed_domains = {d.strip().lower() for d in md_config.allowed_commenter_domains if d and d.strip()}`;
+  - [x] оставить кандидата только если `domain and domain.lower() in allowed_domains`; иначе `logger.info`/`debug` skip и `continue` (нерезолв `None` → skip).
+- [x] `run_moderate_delete` (ветка `action == "scan"`): если `md_config.use_activity_api and md_config.allowed_commenter_domains` — построить `get_activity_service(drive_config)` + `get_people_service(drive_config)` и `CommenterDomainResolver(...)`, прокинуть в `scan(..., domain_resolver=resolver)`; иначе `domain_resolver=None` (строгий код не вызывается). Импортировать новые символы из `..drive_activity`.
+- [x] Тесты в `tests/test_moderate_delete.py` (строить реальный `CommenterDomainResolver` поверх локальных fake Activity/People сервисов и передавать в `md.scan`):
+  - [x] строгий режим: автор из `expertizeme.org` остаётся; чужой домен исключён; нерезолв (нет активности / нет `knownUser` / people без email) исключён — каждый с логом.
+  - [x] default (`use_activity_api=False`): через `run_moderate_delete` с `get_activity_service`/`get_people_service`, замоканными на «бросить, если вызваны», убедиться что resolver не строится и поведение best-effort сохраняется (никаких Activity/People вызовов).
+- [x] Прогнать `pytest tests/test_moderate_delete.py` — зелёное.
 
 ### Task 4: Verify acceptance criteria
 
