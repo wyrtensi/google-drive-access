@@ -73,11 +73,11 @@
 - Create: `src/drive_audit/sheets_client.py`
 - Modify: `tests/test_moderate_delete.py` (создать; фейк sheets-сервиса)
 
-- [ ] `get_sheets_service(drive_config)` — `service_account.Credentials` со scope `spreadsheets` (+ `with_subject(delegated_user)`), `build("sheets", "v4", ...)` (изолированно от drive-сервиса)
-- [ ] класс `SheetsClient(service, sheet_id)` с методами: `ensure_tabs()` (создаёт `pending`/`deleted` с заголовками, если нет), `read_pending()` (строки как dict по заголовкам), `upsert_pending(rows)` (append по ключу `file_id`+`comment_id`, пропуская существующие ключи и строки со статусом `trashed`/`rejected`), `update_status(file_id, comment_id, status)` (write-back в `pending`), `append_deleted(rows, total)` (append в `deleted`)
-- [ ] колонки `pending`: `file_id, comment_id, name, path, created, modified, size, commenter, comment, link, status, approve`; `deleted`: `file_id, name, path, created, modified, deleted_at, approved_by, commenter`
-- [ ] тесты: in-memory фейк sheets-сервиса; идемпотентность upsert (нет дублей по ключу, пропуск `trashed`/`rejected`), маппинг заголовок→значение, write-back статуса
-- [ ] `pytest tests/test_moderate_delete.py` — должно пройти
+- [x] `get_sheets_service(drive_config)` — `service_account.Credentials` со scope `spreadsheets` (+ `with_subject(delegated_user)`), `build("sheets", "v4", ...)` (изолированно от drive-сервиса)
+- [x] класс `SheetsClient(service, sheet_id)` с методами: `ensure_tabs()` (создаёт `pending`/`deleted` с заголовками, если нет), `read_pending()` (строки как dict по заголовкам), `upsert_pending(rows)` (append по ключу `file_id`+`comment_id`, пропуская существующие ключи и строки со статусом `trashed`/`rejected`), `update_status(file_id, comment_id, status)` (write-back в `pending`), `append_deleted(rows, total)` (append в `deleted`)
+- [x] колонки `pending`: `file_id, comment_id, name, path, created, modified, size, commenter, comment, link, status, approve`; `deleted`: `file_id, name, path, created, modified, deleted_at, approved_by, commenter`
+- [x] тесты: in-memory фейк sheets-сервиса; идемпотентность upsert (нет дублей по ключу, пропуск `trashed`/`rejected`), маппинг заголовок→значение, write-back статуса
+- [x] `pytest tests/test_moderate_delete.py` — должно пройти
 
 ### Task 4: команда scan + регистрация CLI
 
