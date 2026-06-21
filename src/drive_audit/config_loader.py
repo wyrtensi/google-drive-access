@@ -4,7 +4,13 @@ from typing import Any, Dict
 
 import yaml
 
-from .model import HttpConfig, PlanfixConfig, PlanfixEndpointConfig, ShareFileConfig
+from .model import (
+    HttpConfig,
+    ModerateDeleteConfig,
+    PlanfixConfig,
+    PlanfixEndpointConfig,
+    ShareFileConfig,
+)
 from .translations import TRANSLATIONS
 
 
@@ -44,6 +50,21 @@ def build_share_file_config(config_data: Dict[str, Any]) -> ShareFileConfig:
     return ShareFileConfig(
         days=int(section.get("days", 90)),
         role=str(section.get("role", "commenter")),
+    )
+
+
+def build_moderate_delete_config(config_data: Dict[str, Any]) -> ModerateDeleteConfig:
+    section = config_data.get("commands", {}).get("moderate_delete", {})
+    defaults = ModerateDeleteConfig()
+    return ModerateDeleteConfig(
+        sheet_id=str(section.get("sheet_id", defaults.sheet_id)),
+        comment_trigger=str(section.get("comment_trigger", defaults.comment_trigger)),
+        allowed_commenter_names=list(
+            section.get("allowed_commenter_names", defaults.allowed_commenter_names)
+        ),
+        scan_roots=list(section.get("scan_roots", defaults.scan_roots)),
+        max_per_run=int(section.get("max_per_run", defaults.max_per_run)),
+        report_csv=str(section.get("report_csv", defaults.report_csv)),
     )
 
 

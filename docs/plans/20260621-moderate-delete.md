@@ -61,11 +61,11 @@
 - Modify: `data/config.example.yml`
 - Modify: `tests/test_config_loader.py`
 
-- [ ] dataclass `ModerateDeleteConfig`: `sheet_id`, `comment_trigger="(?i)^\\s*delete\\s*$"`, `allowed_commenter_names: List[str] = []`, `scan_roots: List[str] = []`, `max_per_run: int = 200`, `report_csv: str = "deletions-report.csv"`
-- [ ] `build_moderate_delete_config(config_data)` — читает `config_data.get("commands", {}).get("moderate_delete", {})` с дефолтами (по образцу `build_share_file_config`)
-- [ ] блок `commands.moderate_delete` в `config.example.yml`; `allowed_commenter_domains`/`use_activity_api` — закомментированы как reserved (строгий путь не реализуется в MVP)
-- [ ] тесты builder: дефолты при пустом блоке и переопределение значений
-- [ ] `pytest tests/test_config_loader.py` — должно пройти
+- [x] dataclass `ModerateDeleteConfig`: `sheet_id`, `comment_trigger="(?i)^\\s*delete\\s*$"`, `allowed_commenter_names: List[str] = []`, `scan_roots: List[str] = []`, `max_per_run: int = 200`, `report_csv: str = "deletions-report.csv"`
+- [x] `build_moderate_delete_config(config_data)` — читает `config_data.get("commands", {}).get("moderate_delete", {})` с дефолтами (по образцу `build_share_file_config`)
+- [x] блок `commands.moderate_delete` в `config.example.yml`; `allowed_commenter_domains`/`use_activity_api` — закомментированы как reserved (строгий путь не реализуется в MVP)
+- [x] тесты builder: дефолты при пустом блоке и переопределение значений
+- [x] `pytest tests/test_config_loader.py` — должно пройти
 
 ### Task 3: sheets_client.py — узкий клиент Sheets API
 

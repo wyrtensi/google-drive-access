@@ -43,6 +43,17 @@ commands:
       - "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
   move_files_csv:
     csv_file: "data/move_files.csv"
+  moderate_delete:
+    sheet_id: "<GOOGLE_SHEET_ID>"            # Google Sheet for pending/deleted tabs
+    comment_trigger: "(?i)^\\s*delete\\s*$"   # regex matched against comment content
+    allowed_commenter_names:                  # trusted commenters by displayName (best-effort)
+      - "Jane Doe"
+    scan_roots: []                            # folder ids to scan; empty = whole drive
+    max_per_run: 200                          # safety cap on deletions per apply run
+    report_csv: "deletions-report.csv"        # CSV report written to output.dir
+    # Reserved for a future strict-trust path (not implemented in MVP):
+    # allowed_commenter_domains: []           # restrict trusted commenters by email domain
+    # use_activity_api: false                 # resolve commenter identity via Activity/People API
 
 output:
   dir: "./data"

@@ -2,6 +2,7 @@ import pytest
 
 from drive_audit.config_loader import (
     build_http_config,
+    build_moderate_delete_config,
     build_planfix_config,
     load_config,
 )
@@ -65,6 +66,48 @@ def test_missing_http_section_raises_value_error(sample_config_data):
 
     with pytest.raises(ValueError):
         build_http_config(sample_config_data)
+
+
+def test_build_moderate_delete_config_defaults():
+    md_config = build_moderate_delete_config({})
+
+    assert md_config.sheet_id == ""
+    assert md_config.comment_trigger == r"(?i)^\s*delete\s*$"
+    assert md_config.allowed_commenter_names == []
+    assert md_config.scan_roots == []
+    assert md_config.max_per_run == 200
+    assert md_config.report_csv == "deletions-report.csv"
+
+
+def test_build_moderate_delete_config_defaults_with_empty_section():
+    md_config = build_moderate_delete_config({"commands": {"moderate_delete": {}}})
+
+    assert md_config.sheet_id == ""
+    assert md_config.max_per_run == 200
+
+
+def test_build_moderate_delete_config_overrides():
+    config_data = {
+        "commands": {
+            "moderate_delete": {
+                "sheet_id": "sheet123",
+                "comment_trigger": "(?i)^remove$",
+                "allowed_commenter_names": ["Jane Doe", "John Roe"],
+                "scan_roots": ["folder1", "folder2"],
+                "max_per_run": 50,
+                "report_csv": "custom-report.csv",
+            }
+        }
+    }
+
+    md_config = build_moderate_delete_config(config_data)
+
+    assert md_config.sheet_id == "sheet123"
+    assert md_config.comment_trigger == "(?i)^remove$"
+    assert md_config.allowed_commenter_names == ["Jane Doe", "John Roe"]
+    assert md_config.scan_roots == ["folder1", "folder2"]
+    assert md_config.max_per_run == 50
+    assert md_config.report_csv == "custom-report.csv"
 
 
 def test_load_config_reads_yaml(tmp_path):

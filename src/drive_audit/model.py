@@ -10,6 +10,16 @@ class ShareFileConfig:
 
 
 @dataclass
+class ModerateDeleteConfig:
+    sheet_id: str = ""
+    comment_trigger: str = r"(?i)^\s*delete\s*$"
+    allowed_commenter_names: List[str] = field(default_factory=list)
+    scan_roots: List[str] = field(default_factory=list)
+    max_per_run: int = 200
+    report_csv: str = "deletions-report.csv"
+
+
+@dataclass
 class PlanfixEndpointConfig:
     url: str
     token: str
