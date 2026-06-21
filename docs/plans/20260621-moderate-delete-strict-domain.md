@@ -103,10 +103,10 @@
 - Modify: `skills/google-drive-access/SKILL.md`
 - Modify: `README.md`
 
-- [ ] RU (`data/use-cases/moderate_delete.md`) и EN (`skills/google-drive-access/references/moderate-delete.md`): описать строгий режим, флаг `use_activity_api`, `allowed_commenter_domains`, порядок фильтрации (trigger → displayName → домен); Cloud-настройка: включить Drive Activity API + People API, scopes `drive.activity.readonly` + `directory.readonly`, domain-wide delegation через `delegated_user`; отметить что внешние/нерезолвнутые авторы исключаются и что у Activity есть латенси.
-- [ ] `skills/google-drive-access/SKILL.md` — обновить строку moderate_delete про строгий режим/флаг.
-- [ ] `README.md` — раздел/строка про строгий доменный фильтр.
-- [ ] Анонимизация: только плейсхолдеры (`<FILE_ID>`, `<DRIVE_ID>`, `user@example.com`), без реальных id/email/токенов.
+- [x] RU (`data/use-cases/moderate_delete.md`) и EN (`skills/google-drive-access/references/moderate-delete.md`): описать строгий режим, флаг `use_activity_api`, `allowed_commenter_domains`, порядок фильтрации (trigger → displayName → домен); Cloud-настройка: включить Drive Activity API + People API, scopes `drive.activity.readonly` + `directory.readonly`, domain-wide delegation через `delegated_user`; отметить что внешние/нерезолвнутые авторы исключаются и что у Activity есть латенси.
+- [x] `skills/google-drive-access/SKILL.md` — обновить строку moderate_delete про строгий режим/флаг.
+- [x] `README.md` — раздел/строка про строгий доменный фильтр.
+- [x] Анонимизация: только плейсхолдеры (`<FILE_ID>`, `<DRIVE_ID>`, `user@example.com`), без реальных id/email/токенов.
 
 ## Post-Completion (manual / out-of-scope for task checkboxes)
 

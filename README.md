@@ -272,9 +272,14 @@ commands:
     scan_roots: []                            # folder ids to scan; empty = whole drive
     max_per_run: 200                          # safety cap on deletions per apply run
     report_csv: "deletions-report.csv"        # CSV report written to output.dir
+    use_activity_api: false                   # strict mode: resolve commenter identity via Drive Activity + People API
+    allowed_commenter_domains:                # restrict trusted commenters by email domain (strict mode only)
+      - "expertizeme.org"
 ```
 
 The service account needs **Editor** access on the Sheet (it creates the `pending`/`deleted` tabs on first run) and the **Content manager** role on the Shared Drive to trash files. An extra OAuth scope `https://www.googleapis.com/auth/spreadsheets` is requested only for the Sheets service.
+
+**Strict domain filter (optional).** With `use_activity_api: true` and a non-empty `allowed_commenter_domains`, `scan` resolves the *real email* of each trigger comment's author through the Drive Activity API v2 (matched by `legacyCommentId`/`legacyDiscussionId`) and the People API, and keeps a candidate only if the author's email domain is allowed. External and unresolved authors are excluded strictly. The filter order is `comment_trigger` → `allowed_commenter_names` (displayName) → domain check. With `use_activity_api: false` (the default) no Activity/People calls are made and behaviour is unchanged. Strict mode requires enabling the **Drive Activity API** and **People API** in the Cloud project, granting the service account the isolated scopes `drive.activity.readonly` + `directory.readonly` (existing drive/spreadsheets scopes are untouched), and configuring domain-wide delegation via `delegated_user`. Note that Drive Activity API has latency, so a very fresh comment may temporarily fail to resolve.
 
 Workflow:
 

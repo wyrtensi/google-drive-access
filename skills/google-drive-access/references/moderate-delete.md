@@ -33,8 +33,24 @@ Config block `commands.moderate_delete`:
 | `scan_roots` | `[]` | Folder ids to scan; empty = whole drive |
 | `max_per_run` | `200` | Safety cap on deletions per `apply` run |
 | `report_csv` | `deletions-report.csv` | CSV report filename, written to `output.dir` |
+| `use_activity_api` | `false` | Strict mode: resolve the trigger-comment author's identity via Drive Activity API + People API |
+| `allowed_commenter_domains` | `[]` | Trusted author email domains (strict mode). Empty = domain filter disabled |
 
-Reserved (commented out, not implemented in the MVP): `allowed_commenter_domains`, `use_activity_api`.
+### Strict domain filter (`use_activity_api: true`)
+
+The Comments API does not return the author's email, so `displayName` stays best-effort. Strict mode resolves the **real email of the specific trigger comment's author** and keeps a candidate only if the email domain is in `allowed_commenter_domains`.
+
+- Resolution goes through Drive Activity API v2 (the author `knownUser` is matched by `legacyCommentId`/`legacyDiscussionId`) and People API (author email → domain, the part after `@`, lower-cased).
+- External and **unresolved** authors are excluded strictly: if there is no activity, no `knownUser`, no email, or no directory access, the candidate never reaches the Sheet (the reason is logged).
+- Filter order in `scan`: `comment_trigger` → (if set) `allowed_commenter_names` (displayName) → (if strict mode and domains are configured) domain check.
+- With `use_activity_api: false` behaviour is unchanged: no Activity/People calls are made, only the best-effort name filter + the `approve` gate apply.
+- Drive Activity API has latency: activity for a fresh comment may not appear immediately, so a very new comment can temporarily fail to resolve (and the candidate is excluded until the next scan).
+
+Cloud setup for strict mode:
+
+- enable the **Drive Activity API** and **People API** in the Google Cloud project;
+- grant the service account the isolated scopes `https://www.googleapis.com/auth/drive.activity.readonly` and `https://www.googleapis.com/auth/directory.readonly` (existing drive/spreadsheets scopes are unchanged);
+- configure domain-wide delegation so calls run as `delegated_user`.
 
 CLI flags:
 
@@ -103,5 +119,6 @@ python -m drive_audit.commands --config data/config.yml moderate_delete report
 
 - A stale `pending` row can point at a file that moved or changed since the scan; `apply` re-reads metadata first, but rescan before a large apply.
 - `allowed_commenter_names` matches `displayName` best-effort — it can be spoofed or ambiguous, so the `approve` column is the real authorisation, not the name filter.
+- The strict domain filter (`use_activity_api: true`) excludes external and unresolved authors; because of Drive Activity API latency, very fresh comments may temporarily fail to resolve. The domain filter narrows candidates but does not replace the human `approve` gate.
 - The service account must have Editor on the Sheet *and* Content manager on the drive; missing either surfaces as API errors / `no_access`.
 - Never put a real `sheet_id`, drive id, or email in committed config — use `<GOOGLE_SHEET_ID>` / `user@example.com` placeholders.
